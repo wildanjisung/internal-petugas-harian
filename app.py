@@ -1,4 +1,3 @@
-
 import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
@@ -16,12 +15,35 @@ st.markdown("""
 
 EXCLUDED_PETUGAS = ["Cthbot", "Caritahub Superadmin"]
 
+# Odoo export header depends on user language (EN / ID).
+# Normalize everything to the Indonesian names the app uses.
+COLUMN_ALIASES = {
+    "created on": "Dibuat pada",
+    "dibuat pada": "Dibuat pada",
+    "last updated by": "Terakhir Diperbarui oleh",
+    "terakhir diperbarui oleh": "Terakhir Diperbarui oleh",
+}
+REQUIRED_COLS = ["Dibuat pada", "Terakhir Diperbarui oleh"]
+
 
 @st.cache_data
 def load_data(file):
     df = pd.read_excel(file)
 
-    df['Dibuat pada'] = pd.to_datetime(df['Dibuat pada'])
+    df.columns = df.columns.astype(str).str.strip()
+    df = df.rename(columns=lambda c: COLUMN_ALIASES.get(c.lower(), c))
+
+    missing = [c for c in REQUIRED_COLS if c not in df.columns]
+    if missing:
+        st.error(
+            f"Kolom wajib tidak ditemukan: {missing}. "
+            f"Kolom di file: {list(df.columns)}"
+        )
+        st.stop()
+
+    df['Dibuat pada'] = pd.to_datetime(df['Dibuat pada'], errors='coerce')
+    df = df.dropna(subset=['Dibuat pada'])
+
     df['tanggal'] = df['Dibuat pada'].dt.date
     df['tahun'] = df['Dibuat pada'].dt.year
     df['bulan'] = df['Dibuat pada'].dt.month
