@@ -110,6 +110,62 @@ def build_individual_events(df, petugas):
     return events
 
 
+def get_clicked_date(state):
+    """Extract 'YYYY-MM-DD' from calendar callback (dateClick / eventClick)."""
+    if not state:
+        return None
+    cb = state.get("callback")
+    if cb == "dateClick":
+        raw = state["dateClick"].get("date")
+    elif cb == "eventClick":
+        raw = state["eventClick"]["event"].get("start")
+    else:
+        return None
+    if not raw:
+        return None
+    # calendar runs with timeZone=UTC, so the first 10 chars are the real date
+    return pd.to_datetime(raw[:10]).date()
+
+
+def show_day_detail(df, all_petugas, selected_date):
+    df_day = df[df['tanggal'] == selected_date]
+
+    aktif = (
+        df_day.groupby('Terakhir Diperbarui oleh')
+        .size()
+        .reset_index(name='Jumlah Aktivitas')
+        .sort_values('Jumlah Aktivitas', ascending=False)
+        .reset_index(drop=True)
+    )
+    aktif.index = aktif.index + 1
+    tidak_aktif = sorted(set(all_petugas) - set(aktif['Terakhir Diperbarui oleh']))
+
+    st.subheader(f"📅 {selected_date.strftime('%d %B %Y')}")
+    k1, k2 = st.columns(2)
+    k1.metric("Aktif", f"{len(aktif)}/{len(all_petugas)}")
+    k2.metric("Tidak Aktif", len(tidak_aktif))
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("**✅ Petugas Aktif**")
+        if aktif.empty:
+            st.info("Tidak ada petugas aktif di tanggal ini.")
+        else:
+            st.dataframe(
+                aktif.rename(columns={'Terakhir Diperbarui oleh': 'Petugas'}),
+                use_container_width=True,
+            )
+    with col2:
+        st.markdown("**❌ Petugas Tidak Aktif**")
+        if tidak_aktif:
+            st.dataframe(
+                pd.DataFrame({'Petugas': tidak_aktif}, index=range(1, len(tidak_aktif) + 1)),
+                use_container_width=True,
+            )
+        else:
+            st.success("Semua petugas aktif 🎉")
+
+
 def ranking_petugas(df):
     rank = (
         df.groupby('Terakhir Diperbarui oleh')['tanggal']
@@ -158,14 +214,26 @@ if uploaded_file:
 
     if view == "Global":
 
-        calendar(
+        state = calendar(
             events=events,
             options={
                 "initialView": "dayGridMonth",
-                "height": calendar_height
+                "height": calendar_height,
+                "timeZone": "UTC",
             },
+            callbacks=["dateClick", "eventClick"],
             key="global_calendar"
         )
+
+        clicked = get_clicked_date(state)
+        if clicked:
+            st.session_state["selected_date"] = clicked
+
+        selected_date = st.session_state.get("selected_date")
+        if selected_date:
+            show_day_detail(df, all_petugas, selected_date)
+        else:
+            st.caption("👆 Klik tanggal di kalender untuk lihat daftar petugas aktif.")
 
     elif view == "Individu":
 
